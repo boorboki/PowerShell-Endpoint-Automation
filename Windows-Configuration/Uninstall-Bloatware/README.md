@@ -105,30 +105,32 @@ In NinjaOne, the environment variable name is the camelCase form of the script v
 
 # Example output
 
+From a test run on a Windows 11 laptop:
+
 ```
-[Info] Starting on DESKTOP-EXAMPLE
-[Info] Reading installed and provisioned packages...
-[Info] Removed Cortana (Microsoft.549981C3F5F10).
-[Info] Removed News (Microsoft.BingNews).
-[Info] Removed Clipchamp (Clipchamp.Clipchamp).
+2026-12-02 14:06:45 [INFO] Starting on DESKTOP-EXAMPLE
+2026-12-02 14:06:45 [INFO] Reading installed and provisioned packages...
+2026-12-02 14:06:48 [INFO] Removed Cortana (Microsoft.549981C3F5F10).
+2026-12-02 14:06:49 [INFO] Removed News (Microsoft.BingNews).
+2026-12-02 14:06:58 [INFO] Removed Clipchamp (Clipchamp.Clipchamp).
 ...
-[Info] Policy set: Turn off Cortana.
-[Info] Policy set: Turn off Widgets and News (Windows 11).
+2026-12-02 14:07:15 [INFO] Policy set: Turn off Cortana.
+2026-12-02 14:07:15 [INFO] Policy set: Turn off Widgets and News (Windows 11).
 ...
-[Info] ---------- Summary ----------
-[Info] Removed (21): Cortana, News, Weather, Movies & TV, Solitaire Collection, ...
-[Info] Not present (26): Bing Search, Skype, Microsoft Family, Teams (personal), ...
-[Info] Finished successfully.
+2026-12-02 14:07:15 [INFO] ---------- Summary ----------
+2026-12-02 14:07:15 [INFO] Not present (26): Bing Search, Skype, Microsoft Family, Teams (personal), ...
+2026-12-02 14:07:15 [INFO] Removed (21): Cortana, News, Weather, Movies & TV, Solitaire Collection, ...
+2026-12-02 14:07:15 [INFO] Finished successfully.
 ```
 
-The log file has the same lines, each with a timestamp at the start.
+The log file has the same lines. Summary groups are listed alphabetically.
 
 # Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Success, including runs where there was nothing to remove |
-| `1` | Bad input, in which case every problem is listed and nothing is changed, or a removal or policy change failed. Check the summary at the end of the output. |
+| `1` | Something needs a look: a removal or policy change failed, a name in `-Remove` matched more than one package, or a name in `-Remove` wasn't a valid package name. An invalid name is skipped with a warning and the rest of the run still goes ahead. Check the summary at the end of the output. |
 
 # Customizing
 
@@ -143,6 +145,7 @@ The log file has the same lines, each with a timestamp at the start.
 - Test with `-WhatIf` on a few machines before deploying widely.
 
 # Changelog
+
 | Version | Notes |
 |---|---|
 | 1.0 | Initial release. |
