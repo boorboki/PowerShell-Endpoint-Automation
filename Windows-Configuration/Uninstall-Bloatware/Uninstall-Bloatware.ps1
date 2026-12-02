@@ -1,5 +1,5 @@
-# Requires -Version 5.1
-# Requires -RunAsAdministrator
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
 
 <#
 .SYNOPSIS
@@ -55,12 +55,10 @@
         skipPolicies     -> 'true' sets -NoPolicies
         dryRun           -> 'true' behaves like -WhatIf
 
-    Exit codes: 0 = success (including nothing to do), 1 = bad input (nothing changed) or a step failed.
-
-    Version: 1.0
+    Exit codes: 0 = success (including nothing to do), 1 = one or more items failed.
 
 .LINK
-    https://github.com/boorboki/PowerShell-Endpoint-Automation/tree/main/Windows-Configuration/Uninstall-Bloatware
+    https://github.com/boorboki/PowerShell-Endpoint-Automation
 #>
 
 [CmdletBinding(SupportsShouldProcess)]
@@ -194,14 +192,12 @@ $Policies = @(
 function Write-Log {
     param(
         [Parameter(Mandatory)][string]$Message,
-        [ValidateSet('Info', 'Warn', 'Error')][string]$Level = 'Info'
+        [ValidateSet('INFO', 'WARN', 'ERROR')][string]$Level = 'INFO'
     )
-    # Console (RMM activity log): plain "[Level] message". Log file: same line with a timestamp.
-    $Line = '[{0}] {1}' -f $Level, $Message
+    $Line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $Message
     Write-Host $Line
     if ($script:LogPath) {
-        $Stamped = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Line
-        try { Add-Content -Path $script:LogPath -Value $Stamped -WhatIf:$false -ErrorAction Stop }
+        try { Add-Content -Path $script:LogPath -Value $Line -WhatIf:$false -ErrorAction Stop }
         catch { $script:LogPath = $null }   # Stop trying if the log can't be written.
     }
 }
@@ -265,26 +261,7 @@ $Preview = [bool]$WhatIfPreference -or ((Get-EnvSetting 'dryRun') -eq 'true')
 
 Write-Log "Starting on $env:COMPUTERNAME$(if ($Preview) { ' (preview only - no changes)' })"
 
-$RemoveNames = ConvertTo-NameList $Remove
 $KeepNames = ConvertTo-NameList $Keep
-
-# Validate every input before changing anything. If anything is wrong, list it all and stop.
-$InputErrors = New-Object System.Collections.Generic.List[string]
-foreach ($Name in $RemoveNames) {
-    if (-not (Test-PackageName $Name)) { $InputErrors.Add("Apps to remove: '$Name' is not a valid package name.") }
-}
-foreach ($Name in $KeepNames) {
-    if (-not (Test-PackageName $Name)) { $InputErrors.Add("Apps to keep: '$Name' is not a valid package name.") }
-}
-if ($NoDefaults -and $RemoveNames.Count -eq 0) {
-    $InputErrors.Add('Nothing to process: the default list is skipped and no apps to remove were given.')
-}
-
-if ($InputErrors.Count -gt 0) {
-    foreach ($Message in $InputErrors) { Write-Log $Message 'Error' }
-    Write-Log "Package names are 3-50 characters of letters, digits, '.' and '-', start and end with a letter or digit, and have no adjacent '.' or '-'. No changes were made." 'Error'
-    exit 1
-}
 
 # Build the request list.
 $Requests = New-Object System.Collections.Generic.List[object]
@@ -295,10 +272,20 @@ if (-not $NoDefaults) {
     }
 }
 
-foreach ($Name in $RemoveNames) {
+foreach ($Name in (ConvertTo-NameList $Remove)) {
+    if (-not (Test-PackageName $Name)) {
+        Write-Log "Ignoring '$Name': not a valid package name." 'WARN'
+        $FailureCount++
+        continue
+    }
     if ($Requests.Name -notcontains $Name) {
         $Requests.Add([pscustomobject]@{ Name = $Name; Label = $Name; AllowWildcard = $true })
     }
+}
+
+if ($Requests.Count -eq 0) {
+    Write-Log 'No packages to process. Pass -Remove or drop -NoDefaults.' 'ERROR'
+    exit 1
 }
 
 #endregion
@@ -333,10 +320,10 @@ foreach ($Request in $Requests) {
 
     switch ($Outcome) {
         'Ambiguous' {
-            Write-Log "'$($Request.Name)' matches several packages: $($Names -join ', '). Use the exact name." 'Error'
+            Write-Log "'$($Request.Name)' matches several packages: $($Names -join ', '). Use the exact name." 'ERROR'
             $FailureCount++
         }
-        'Protected' { Write-Log "$Package is protected and was skipped." 'Warn' }
+        'Protected' { Write-Log "$Package is protected and was skipped." 'WARN' }
     }
 
     if ($Outcome -eq 'Remove') {
@@ -356,7 +343,7 @@ foreach ($Request in $Requests) {
                 $Outcome = 'Removed'
             }
             catch {
-                Write-Log "Could not remove $($Request.Label) ($Package): $($_.Exception.Message)" 'Error'
+                Write-Log "Could not remove $($Request.Label) ($Package): $($_.Exception.Message)" 'ERROR'
                 $Outcome = 'Failed'
                 $FailureCount++
             }
@@ -379,7 +366,7 @@ if (-not $NoPolicies) {
             Write-Log "Policy set: $($Policy.Label)."
         }
         catch {
-            Write-Log "Could not set policy '$($Policy.Label)': $($_.Exception.Message)" 'Error'
+            Write-Log "Could not set policy '$($Policy.Label)': $($_.Exception.Message)" 'ERROR'
             $FailureCount++
         }
     }
@@ -390,16 +377,12 @@ if (-not $NoPolicies) {
 #region ---------- Summary ----------
 
 Write-Log '---------- Summary ----------'
-# Most important outcomes first; anything unexpected sorts to the end.
-$OutcomeOrder = @('Removed', 'Would remove', 'Failed', 'Ambiguous', 'Protected', 'Kept', 'System package', 'Not present')
-$Groups = $Results | Group-Object Outcome |
-    Sort-Object { $Index = $OutcomeOrder.IndexOf($_.Name); if ($Index -lt 0) { 99 } else { $Index } }
-foreach ($Group in $Groups) {
+foreach ($Group in ($Results | Group-Object Outcome | Sort-Object Name)) {
     Write-Log ('{0} ({1}): {2}' -f $Group.Name, $Group.Count, (($Group.Group | ForEach-Object { $_.Label }) -join ', '))
 }
 
 if ($FailureCount -gt 0) {
-    Write-Log "Finished with $FailureCount error(s)." 'Error'
+    Write-Log "Finished with $FailureCount error(s)." 'ERROR'
     exit 1
 }
 
